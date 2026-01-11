@@ -1,0 +1,46 @@
+version: '3'
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+      KAFKA_HEAP_OPTS: "-Xmx128M -Xms128M"
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      # ✅ MODIFICADO: Usar variable de entorno para la IP
+      # Ejecutar con: KAFKA_HOST=<tu_ip> docker-compose up -d
+      # O exportar: export KAFKA_HOST=<tu_ip> && docker-compose up -d
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://${KAFKA_HOST:-localhost}:9092
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_HEAP_OPTS: "-Xmx256M -Xms256M"
+
+# =====================================================================
+# INSTRUCCIONES DE USO:
+# =====================================================================
+# 
+# Opción 1: Exportar variable antes de ejecutar
+#   export KAFKA_HOST=13.48.27.135
+#   docker-compose up -d
+#
+# Opción 2: Pasar variable en línea
+#   KAFKA_HOST=13.48.27.135 docker-compose up -d
+#
+# Opción 3: Crear archivo .env en el mismo directorio con:
+#   KAFKA_HOST=13.48.27.135
+#
+# Para verificar que Kafka está funcionando:
+#   docker-compose logs kafka | grep advertised
+#
+# =====================================================================

@@ -1,0 +1,15 @@
+# Comunicación asíncrona (Kafka)
+kafka-python>=2.0.2
+
+# Servidor Web y APIs REST
+Flask>=2.0.0
+
+# Cliente HTTP para consultar APIs externas (OpenWeatherMap y Central)
+requests>=2.25.1
+
+# Criptografía y Seguridad (AES, SSL, Certificados)
+cryptography>=3.4.7
+PyJWT>=2.1.0
+
+# Gestión de variables de entorno (.env)
+python-dotenv>=0.19.0

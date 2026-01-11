@@ -1,0 +1,216 @@
+EVCharging Network - Release 2
+Guía de Despliegue y Uso
+
+📋 CAMBIOS IMPLEMENTADOS (Release 2)
+✅ 1. Sistema de Autenticación
+
+Registry: Genera credenciales únicas para cada CP
+Central: Valida credenciales y asigna claves de cifrado únicas
+Monitor: Menú para registro y autenticación
+
+✅ 2. Claves de Cifrado Únicas por CP
+
+Cada CP tiene su propia clave simétrica (Fernet)
+Central puede revocar claves individuales
+Las claves NO están en el código (se generan dinámicamente)
+
+✅ 3. Sistema de Auditoría
+
+Archivo JSON estructurado con todos los eventos
+Registra: timestamp, IP origen, usuario, acción, detalles
+Múltiples archivos: central_audit.json, registry_audit.json
+
+✅ 4. EV_W Proactivo
+
+Consulta OpenWeather cada 4 segundos
+Notifica automáticamente a Central vía API cuando detecta alertas
+No espera a que Central pregunte
+
+✅ 5. Funciones de Administración
+
+Comando REVOCAR <CP_ID> en Central
+Revoca clave de un CP específico
+El CP debe re-autenticarse para obtener nueva clave
+
+ORDEN DE DESPLIEGUE
+Paso 0: Preparación
+Generar certificados SSL
+python generar_certificados.py
+
+# Verificar archivo .env con las claves necesarias
+cat .env
+
+Paso 1: Infraestructura Base
+Terminal 1(AWS): Kafka + Zookeeper
+docker-compose up
+
+# Terminal 2: Registry (Puerto 5001, HTTPS)
+python EV_Registry.py
+
+# Terminal 3: Central (Socket + Kafka + API)
+python EV_Central.py 0.0.0.0 65432 localhost:9092
+
+Paso 2: Servicio Meteorológico
+
+# Terminal 4: EV_W (Proactivo, Puerto 5000, HTTPS)
+python EV_W.py
+
+Paso 3: Frontend
+
+# Terminal 5: Front (Puerto 8080)
+python EV_Front.py
+
+Paso 4: Punto de Carga A
+
+# Terminal 6: Engine CP_A
+python EV_CP_E.py CP_A 6001 localhost:9092
+
+# Terminal 7: Monitor CP_A
+python EC_CP_M.py CP_A MADRID localhost 65432 6001
+
+EN EL MONITOR CP_A:
+
+Selecciona opción 1 → Registrarse en Registry
+Selecciona opción 2 → Autenticarse con Central
+Ahora el CP está operativo
+
+Paso 5: Punto de Carga B (Opcional)
+
+# Terminal 8: Engine CP_B
+python EV_CP_E.py CP_B 6002 localhost:9092
+
+# Terminal 9: Monitor CP_B
+
+python EC_CP_M.py CP_B BARCELONA localhost 65432 6002
+Repetir pasos de registro y autenticación.
+
+Paso 6: Drivers
+
+# Terminal 10: Driver Juan
+python EV_Driver.py Juan localhost:9092
+
+COMANDOS DE ADMINISTRACIÓN EN CENTRAL
+Mientras Central está corriendo, se puede escribir en su terminal:
+PARAR CP_A          # Pone CP_A fuera de servicio
+REANUDAR CP_A       # Reactiva CP_A
+REVOCAR CP_A        # Revoca la clave de cifrado de CP_A
+SALIR               # Mensaje informativo
+
+Flujo tras REVOCAR:
+
+Central borra la clave de CP_A de la base de datos
+CP_A ya no puede comunicarse (mensajes corruptos)
+En el Monitor de CP_A, selecciona opción 2 para re-autenticarse
+Central asigna una nueva clave
+CP_A vuelve a funcionar normalmente
+
+
+VERIFICACIÓN DEL SISTEMA
+1. Verificar Auditoría
+# Ver eventos en Central
+cat central_audit.json | python -m json.tool
+
+# Ver eventos en Registry
+cat registry_audit.json | python -m json.tool
+2. Verificar Claves Únicas
+
+# Revisar base de datos
+sqlite3 central_server.db
+
+sqlite> SELECT cp_id, substr(encryption_key, 1, 20) FROM cp_encryption_keys;
+
+# Claves diferentes para cada CP
+3. Verificar EV_W Proactivo
+# En la terminal de EV_W se ve cada 4 segundos:
+✓ MADRID: Clear, 15.3°C | ✓ BARCELONA: Clouds, 12.1°C |
+
+# Si temperatura < 0°C:
+⚠️  [ALERTA] MADRID: Snow, -2.5°C
+[Notify] ALERTA ACTIVA notificada a Central para MADRID
+
+4. Verificar Frontend
+# Abrir navegador en:
+http://localhost:8080
+
+# Deberías ver:
+# - Estado de todos los CPs (color verde/rojo/gris)
+# - Ubicaciones
+# - Datos de carga en tiempo real
+
+ARCHIVOS GENERADOS
+CP_A_credential.txt         # Credencial de autenticación
+CP_A_encryption_key.txt     # Clave de cifrado asignada
+CP_A_key_shared.txt         # Compartida entre Monitor y Engine
+central_server.db           # Base de datos SQLite
+central_audit.json          # Log de auditoría de Central
+registry_audit.json         # Log de auditoría de Registry
+certificado_CA.crt          # Certificado CA
+certificado_servidor.crt    # Certificado del servidor
+clave_privada_servidor.pem  # Clave privada SSL
+
+PRUEBAS FUNCIONALES
+Test 1: Flujo Completo de Carga
+
+Driver solicita carga en CP_A
+Central consulta clima (EV_W)
+Si viable → Autoriza
+Engine simula carga (updates cada segundo)
+Driver recibe ticket al finalizar
+
+Test 2: Alerta Climática
+
+EV_W detecta temperatura < 0°C
+Notifica a Central automáticamente
+Central detiene CP en esa ubicación
+Cuando temperatura sube, CP se reactiva
+
+Test 3: Revocación de Clave
+
+Admin ejecuta REVOCAR CP_A en Central
+CP_A intenta enviar update → Falla
+Central registra "mensaje corrupto" en auditoría
+Monitor re-autentica → Nueva clave
+CP_A funciona de nuevo
+
+Test 4: Autenticación sin Registro
+
+CP intenta autenticarse sin registrarse primero
+Central responde: AUTH_FAILED#NOT_REGISTERED
+Monitor muestra error
+CP debe registrarse en Registry primero
+
+
+ASPECTOS DE SEGURIDAD IMPLEMENTADOS
+
+Canal cifrado Registry-CP: HTTPS con SSL/TLS
+Autenticación por credenciales: Generadas con hash seguro
+Claves únicas por CP: No compartidas entre CPs
+Cifrado de mensajes Kafka: AES-128 (Fernet)
+Auditoría completa: Todos los eventos registrados
+Revocación de claves: Administrador puede invalidar acceso
+
+
+PROBLEMAS COMUNES
+Error: "No se encuentran los certificados"
+python generar_certificados.py
+Error: "Kafka broker not available"
+# Verificar que Docker está corriendo
+docker ps
+
+# Reiniciar si es necesario
+docker-compose down
+docker-compose up
+Error: "AUTH_FAILED#NOT_REGISTERED"
+# En el Monitor del CP:
+# 1. Selecciona opción 1 (Registrarse)
+# 2. Luego opción 2 (Autenticarse)
+Error: "Mensaje corrupto"
+# Las claves no coinciden. Solución:
+# 1. En Central: REVOCAR <CP_ID>
+# 2. En Monitor: Opción 2 (Re-autenticar)
+
+
+👥 CRÉDITOS
+Autor: Antonio Vicente Guillo Oliver
+Asignatura: Sistemas Distribuidos 25/26
+Release: 2 - API Rest y Seguridad
